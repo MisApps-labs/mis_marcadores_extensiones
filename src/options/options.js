@@ -36,7 +36,6 @@ async function render() {
     if (s.downloaded || s.uploaded) parts.push(`Recibidos ${s.downloaded}, enviados ${s.uploaded}.`);
     if (s.legacyRewritten) parts.push(`${s.legacyRewritten} ficheros cifrados antiguos se han reescrito en claro.`);
     if (s.warnings) parts.push(`${s.warnings} elementos no se pudieron procesar (ver consola de la extensión).`);
-    if (s.protectedRemote) parts.push(`Se han conservado ${s.protectedRemote} marcadores que el servidor quería borrar en bloque.`);
     if (s.restoredLocal) parts.push(`Se han restaurado ${s.restoredLocal} marcadores borrados en bloque en el navegador; si querías eliminarlos, hazlo desde la app.`);
   }
   $('statusText').textContent = parts.join(' ') || 'Aún no se ha sincronizado.';

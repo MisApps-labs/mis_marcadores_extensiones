@@ -215,20 +215,20 @@
     check(fa.kind === 'tomb', 'carpeta borrada en el navegador -> lápida');
     check(bx.kind === 'live' && bx.payload.isTrashed, 'sus marcadores -> papelera');
 
-    // --- Freno de borrados masivos del servidor
+    // --- Muchas lápidas a la vez: se aplican (no hay freno para borrados explícitos, como en la app)
     const many = [];
-    for (let i = 0; i < 25; i++) many.push(await BM.create({ parentId: '2', title: 'M' + i, url: `https://m${i}.example/` }));
+    for (let i = 0; i < 35; i++) many.push(await BM.create({ parentId: '2', title: 'M' + i, url: `https://m${i}.example/` }));
     await sync();
     const manyRids = remoteBookmarks().filter((b) => b.kind === 'live' && /m\d+\.example/.test(b.payload.url)).map((b) => b.id);
-    const tombAt = Date.now();
     for (const id of manyRids.slice(0, 10)) appTomb('bookmark', id);
     s = await sync();
-    check(s.protectedRemote === 10 && findAll().filter((n) => /m\d+\.example/.test(n.url)).length === 25, 'freno: 10 borrados remotos en bloque no se aplican');
-    check(remoteGet('bookmark', manyRids[0]).kind === 'live', 'y se vuelven a subir');
-    check(remoteGet('bookmark', manyRids[0]).payload.updatedAt >= tombAt, 'con updatedAt posterior a la lápida');
+    check(findAll().filter((n) => /m\d+\.example/.test(n.url)).length === 25, '10 borrados definitivos en bloque se aplican');
+    check(manyRids.slice(0, 10).every((id) => remoteGet('bookmark', id).kind === 'tomb'), 'y no se resucitan en el servidor');
+    s = await sync();
+    check(s.uploaded === 0, 'sin subidas después');
 
     // --- Freno de borrados masivos en el navegador
-    for (const n of many) await BM.remove(n.id);
+    for (const n of many) if (BMNodes.has(n.id)) await BM.remove(n.id);
     for (const n of findAll().filter((n) => n.parentId === '2')) await BM.remove(n.id);
     s = await sync();
     log('stats freno local', JSON.stringify(s));

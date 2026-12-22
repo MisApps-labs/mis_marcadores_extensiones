@@ -29,7 +29,8 @@
  * Seguridad (mismas reglas que la app):
  *   - Subidas con If-Match / If-None-Match.
  *   - Borrar en el navegador = mandar a la papelera de la app (recuperable).
- *   - Freno de borrados masivos en ambos sentidos.
+ *   - Freno de borrados masivos en el navegador. Las lápidas del servidor (borrados definitivos
+ *     hechos en la app) se aplican siempre, como en la app: frenarlas resucitaba lo borrado.
  *   - Los ficheros cifrados de la versión 1 no se pueden leer: si este navegador conoce el
  *     elemento se vuelve a subir en claro encima; si no, se ignora.
  */
@@ -53,8 +54,6 @@ const MMSync = (() => {
   const UPLOAD_CONCURRENCY = 6;
   const SAVE_EVERY = 25; // subidas entre guardados del estado (por si el navegador corta a medias)
 
-  // Freno para retiradas remotas (igual que SyncMerger.isMassRemoval).
-  const isMassRemoval = (removed, live) => removed >= 5 && (removed >= 50 || removed * 4 >= live);
   // Freno para borrados en el navegador (más permisivo: borrar una carpeta es habitual).
   const isMassLocalDeletion = (removed, live) => removed >= 50 || (removed >= 20 && removed * 2 >= live);
 
@@ -187,7 +186,7 @@ const MMSync = (() => {
     if (!cfg) return null;
     const client = new MMWebDav.Client(cfg.rootUrl, cfg.username, cfg.appPassword);
     const stats = {
-      warnings: 0, protectedRemote: 0, restoredLocal: 0, uploaded: 0, downloaded: 0,
+      warnings: 0, restoredLocal: 0, uploaded: 0, downloaded: 0,
       imported: 0, exported: 0, matched: 0, legacyRewritten: 0
     };
     let rounds = 0;
@@ -539,19 +538,9 @@ const MMSync = (() => {
       if (Object.keys(browserChanges).length) updates.push({ rid, bid: node.id, t: it.t, changes: browserChanges });
     }
 
-    // Freno: el servidor quiere borrar muchos marcadores visibles a la vez.
-    const permanent = bmRemovals.filter((r) => r.permanent);
-    const visible = Object.values(items).filter((it) => it.t === 'bookmark' && it.bid && snap.nodes.has(it.bid)).length;
-    if (permanent.length && isMassRemoval(permanent.length, visible)) {
-      for (const r of permanent) {
-        const it = items[r.rid];
-        // updatedAt nuevo: debe ganar a la lápida (deletedAt) también en la app.
-        const payload = { ...(it.base || {}), isTrashed: false, updatedAt: now };
-        if (it.base) queueUpload(r.rid, 'bookmark', payload, r.rec);
-      }
-      stats.protectedRemote += permanent.length;
-      bmRemovals.splice(0, bmRemovals.length, ...bmRemovals.filter((r) => !r.permanent));
-    }
+    // Las lápidas no pasan por un freno de borrados masivos (igual que en la app): son borrados
+    // explícitos hechos en otro dispositivo, no una carpeta remota vaciada. Frenarlas volvía a
+    // subir los marcadores y deshacía el borrado en todos los dispositivos.
 
     // 4. Aplicar al navegador ------------------------------------------------------------
     const bidFor = (rid) => {

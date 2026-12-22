@@ -44,7 +44,7 @@ Las carpetas especiales tienen identificadores fijos, así que todos los navegad
 - Al borrar una carpeta en la app, su contenido sube un nivel en el navegador (como en la app).
 - **Primera sincronización** (al conectar o reconectar): los marcadores con la misma dirección no se duplican; se emparejan primero en la misma carpeta y, si no, en cualquiera. Si difieren en título o carpeta, **gana el más reciente**: la fecha en que se añadió al navegador (el navegador no guarda fecha de modificación) frente a `updatedAt` en la app. Lo que la app guarda y el navegador no (notas, etiquetas…) se conserva siempre.
 - **Ficheros cifrados antiguos** (versión 1): como en la app, si la extensión conoce el elemento lo vuelve a subir en claro encima; si no, se ignora (cuenta como aviso). `keyinfo.json` se ignora.
-- **Seguridad**: subidas con `If-Match` / `If-None-Match`, una lápida no borra un marcador con cambios sin subir, freno de borrados masivos en ambos sentidos (los del servidor como la app; en el navegador, 50 o más, o 20 o más si son la mitad: se restauran).
+- **Seguridad**: subidas con `If-Match` / `If-None-Match`, una lápida no borra un marcador con cambios sin subir, freno de borrados masivos en el navegador (50 o más, o 20 o más si son la mitad: se restauran). Los borrados definitivos hechos en la app se aplican siempre, aunque sean muchos a la vez, igual que en la app.
 
 ## Limitaciones
 
