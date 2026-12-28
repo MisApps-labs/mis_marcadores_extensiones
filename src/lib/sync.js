@@ -181,9 +181,46 @@ const MMSync = (() => {
 
   // ------------------------------------------------------------------ sincronización
 
+  /**
+   * Hasta la 1.1.3, al pegar la URL WebDAV se sincronizaba en la raíz de los archivos. Estas
+   * cuentas pasan a la carpeta MisMarcadores; los ficheros de la raíz no se tocan.
+   *
+   * - Si la carpeta está vacía o tiene los mismos elementos (la app ya se ha pasado, o esto se
+   *   cortó a medias), se copian los ficheros que falten: conservan sus ids, notas y lápidas.
+   *   Se olvidan los ETags para volver a fusionarlo todo.
+   * - Si tiene otros elementos (la app sincronizaba allí por separado), se hace como al conectar:
+   *   se empareja por dirección, para no duplicar.
+   */
+  async function moveOutOfFilesRoot(cfg) {
+    if (!MMWebDav.isUserFilesRoot(cfg.rootUrl)) return cfg;
+    const moved = { ...cfg, rootUrl: MMWebDav.buildRootUrl(cfg.rootUrl, cfg.username) };
+    const from = new MMWebDav.Client(cfg.rootUrl, cfg.username, cfg.appPassword);
+    const to = new MMWebDav.Client(moved.rootUrl, cfg.username, cfg.appPassword);
+    await to.ensureRoot();
+    const own = (files) => files.map((f) => f.name).filter((n) => MMCodec.parseFileName(n));
+    const oldNames = own(await from.list());
+    const newNames = new Set(own(await to.list()));
+
+    let state = await loadState();
+    const known = new Set([...Object.keys(state.items), ...oldNames.map((n) => MMCodec.parseFileName(n).id)]);
+    // Las carpetas especiales tienen el mismo id en todas partes: no dicen nada.
+    const newIds = [...newNames].map((n) => MMCodec.parseFileName(n).id).filter((id) => !SPECIAL[id]);
+    if (!newIds.length || newIds.some((id) => known.has(id))) {
+      await pool(oldNames.filter((n) => !newNames.has(n)), UPLOAD_CONCURRENCY, (n) => from.copyTo(to, n));
+      for (const it of Object.values(state.items)) it.etag = null;
+      state.tombs = {};
+    } else {
+      state = emptyState();
+    }
+    // A la vez: nunca se compara la carpeta nueva con el estado de la raíz.
+    await ext.storage.local.set({ [STATE_KEY]: state, [CONFIG_KEY]: moved });
+    return moved;
+  }
+
   async function synchronize() {
-    const cfg = await loadConfig();
+    let cfg = await loadConfig();
     if (!cfg) return null;
+    cfg = await moveOutOfFilesRoot(cfg);
     const client = new MMWebDav.Client(cfg.rootUrl, cfg.username, cfg.appPassword);
     const stats = {
       warnings: 0, restoredLocal: 0, uploaded: 0, downloaded: 0,

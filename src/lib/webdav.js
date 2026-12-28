@@ -78,11 +78,50 @@ const MMWebDav = (() => {
     return btoa(s);
   }
 
-  /** Igual que AuthPreferences.buildWebDavRootUrl. */
+  const DAV_FILES = '/remote.php/dav/files/';
+  const BASE_MARKERS = ['/remote.php', '/index.php', '/apps/', '/ocs/'];
+
+  /**
+   * Igual que NextcloudUrl.parse. Acepta la dirección base, la URL WebDAV de los archivos del
+   * usuario (se usará la carpeta MisMarcadores, nunca la raíz), una URL WebDAV con subcarpeta
+   * (se respeta) o una dirección copiada del navegador.
+   */
+  function parseServerUrl(input) {
+    const url = input.trim().split('#')[0].split('?')[0].replace(/\/+$/, '');
+    const lower = url.toLowerCase();
+    const dav = lower.indexOf(DAV_FILES);
+    if (dav >= 0) {
+      const base = url.slice(0, dav);
+      const [user, ...folder] = url.slice(dav + DAV_FILES.length).replace(/^\/+/, '').split('/');
+      if (!user) return { serverUrl: base, userId: null };
+      let userId = user;
+      try {
+        userId = decodeURIComponent(user);
+      } catch (_) {
+        // Se queda como lo escribió el usuario.
+      }
+      return { serverUrl: folder.length ? url : base, userId };
+    }
+    for (const marker of BASE_MARKERS) {
+      const i = lower.indexOf(marker);
+      if (i >= 0) return { serverUrl: url.slice(0, i), userId: null };
+    }
+    return { serverUrl: url, userId: null };
+  }
+
+  const isDavUrl = (url) => url.toLowerCase().includes(DAV_FILES);
+
+  /** URL WebDAV de la carpeta de la app. */
   function buildRootUrl(serverUrl, username) {
-    const raw = serverUrl.trim().replace(/\/+$/, '');
-    if (raw.includes('/remote.php/dav/files/')) return raw + '/';
-    return raw + '/remote.php/dav/files/' + encodeURIComponent(username) + '/MisMarcadores/';
+    const p = parseServerUrl(serverUrl);
+    if (isDavUrl(p.serverUrl)) return p.serverUrl + '/';
+    return p.serverUrl + DAV_FILES + encodeURIComponent(p.userId ?? username) + '/MisMarcadores/';
+  }
+
+  /** true si la URL es la raíz de los archivos del usuario (configuraciones hasta la 1.1.3). */
+  function isUserFilesRoot(url) {
+    const p = parseServerUrl(url);
+    return p.userId != null && !isDavUrl(p.serverUrl);
   }
 
   class Client {
@@ -154,6 +193,16 @@ const MMWebDav = (() => {
       return res.text();
     }
 
+    /** Copia un fichero dentro del servidor a la carpeta de otro cliente, sin sobrescribir. */
+    async copyTo(target, name) {
+      const res = await this.request('COPY', name, {
+        headers: { Destination: target.url(name), Overwrite: 'F' }
+      });
+      // 412 = ya existe en el destino; 404 = se borró entre medias.
+      if (res.ok || res.status === 412 || res.status === 404) return;
+      throw new MMError('http', `Error al copiar ${name} (${res.status})`, res.status);
+    }
+
     async etag(name) {
       const res = await this.propfind(name, 0);
       if (!res.ok) return null;
@@ -173,5 +222,5 @@ const MMWebDav = (() => {
     }
   }
 
-  return { Client, buildRootUrl, normalizeEtag, parsePropfind };
+  return { Client, buildRootUrl, isUserFilesRoot, normalizeEtag, parsePropfind };
 })();

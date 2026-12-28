@@ -86,11 +86,14 @@
 
   // ---------------- WebDAV
   const ROOT_PATH = '/remote.php/dav/files/user/MisMarcadores/';
+  const HOME_PATH = '/remote.php/dav/files/user/';
   const files = new Map(); // name -> {content, etag}
+  const homeFiles = new Map(); // ficheros en la raíz del usuario
   let etagSeq = 1;
   const newEtag = () => 'e' + (etagSeq++).toString(16) + Math.random().toString(16).slice(2, 6);
   window.DAV = {
     files,
+    homeFiles,
     rootExists: false,
     latency: 0,
     puts: 0,
@@ -105,12 +108,33 @@
     (coll ? '' : `<d:getcontentlength>${len}</d:getcontentlength>`) +
     '</d:prop><d:status>HTTP/1.1 200 OK</d:status></d:propstat></d:response>';
 
+  // Raíz de los archivos del usuario: solo listar y copiar a la carpeta (nada debe escribirse en ella).
+  const homeFetch = (u, opts) => {
+    const name = decodeURIComponent(u.pathname.slice(HOME_PATH.length));
+    if (opts.method === 'PROPFIND' && !name) {
+      let body = '<?xml version="1.0"?><d:multistatus xmlns:d="DAV:">' + xmlResp(HOME_PATH, 'home', 0, true);
+      for (const [n, f] of homeFiles) body += xmlResp(HOME_PATH + encodeURIComponent(n), f.etag, f.content.length, false);
+      return new Response(body + '</d:multistatus>', { status: 207 });
+    }
+    if (opts.method === 'COPY') {
+      const dest = new URL(opts.headers.Destination).pathname;
+      if (!homeFiles.has(name)) return new Response('', { status: 404 });
+      if (!dest.startsWith(ROOT_PATH)) return new Response('', { status: 409 });
+      const to = decodeURIComponent(dest.slice(ROOT_PATH.length));
+      if (files.has(to) && opts.headers.Overwrite === 'F') return new Response('', { status: 412 });
+      files.set(to, { content: homeFiles.get(name).content, etag: newEtag() });
+      return new Response(null, { status: 201 });
+    }
+    return new Response('', { status: 405 });
+  };
+
   window.fetch = async (url, opts = {}) => {
     if (DAV.latency) await new Promise((r) => setTimeout(r, DAV.latency));
     const u = new URL(url);
     const h = opts.headers || {};
     if (h.Authorization !== 'Basic ' + btoa('user:app-pass')) return new Response('', { status: 401 });
-    if (!u.pathname.startsWith(ROOT_PATH.slice(0, -1))) return new Response('', { status: 404 });
+    if (!u.pathname.startsWith(HOME_PATH)) return new Response('', { status: 404 });
+    if (!u.pathname.startsWith(ROOT_PATH.slice(0, -1))) return homeFetch(u, opts);
     const name = decodeURIComponent(u.pathname.slice(ROOT_PATH.length));
     const m = opts.method || 'GET';
     if (m === 'MKCOL') { DAV.rootExists = true; return new Response(null, { status: 201 }); }

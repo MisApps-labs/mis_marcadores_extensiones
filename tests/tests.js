@@ -273,6 +273,52 @@
     check(findAll().length === countBefore && DAV.files.size === filesBefore && s.imported === 0 && s.exported === 0,
       'reconectar no duplica nada en ningún lado');
 
+    // --- Direcciones aceptadas: nunca la raíz de los archivos
+    const FOLDER = SERVER + '/remote.php/dav/files/user/MisMarcadores/';
+    const HOME = SERVER + '/remote.php/dav/files/user/';
+    for (const u of [HOME, SERVER + '/remote.php/dav/files/user', SERVER + '/index.php/apps/files/?dir=/', SERVER + '/remote.php/webdav/']) {
+      check(MMWebDav.buildRootUrl(u, 'user') === FOLDER, 'usa la carpeta con ' + u);
+    }
+    check(MMWebDav.buildRootUrl(HOME, 'correo@x.es') === FOLDER, 'el usuario de la URL WebDAV manda sobre el de inicio de sesión');
+    check(MMWebDav.buildRootUrl(HOME + 'Otra/', 'user') === HOME + 'Otra/', 'una subcarpeta elegida a mano se respeta');
+
+    // --- Cuenta antigua en la raíz: pasa a la carpeta sin perder ni duplicar
+    const liveCount = () => remoteBookmarks().filter((b) => b.kind === 'live' && !b.payload.isTrashed).length;
+    const toHome = async () => {
+      DAV.homeFiles.clear();
+      for (const [n, f] of DAV.files) DAV.homeFiles.set(n, { ...f });
+      await chrome.storage.local.set({ mm_config: { ...cfg, serverUrl: HOME, rootUrl: HOME } });
+    };
+    const savedRoot = async () => (await chrome.storage.local.get('mm_config')).mm_config.rootUrl;
+    const localN = findAll().length, liveN = liveCount(), notesB1 = remoteGet('bookmark', B1).payload.notes;
+
+    await toHome();
+    const homeN = DAV.homeFiles.size;
+    DAV.files.clear();
+    DAV.rootExists = false;
+    await BM.update(target.id, { title: 'Editado antes de mudarse' });
+    await sync();
+    check((await savedRoot()) === FOLDER, 'la cuenta de la raíz pasa a la carpeta');
+    check(findAll().length === localN && liveCount() === liveN, 'mudanza a carpeta vacía: ni pierde ni duplica');
+    check(remoteGet('bookmark', B1).payload.notes === notesB1, 'mudanza: conserva ids y notas');
+    check(remoteGet('bookmark', extraRid).payload.title === 'Editado antes de mudarse', 'mudanza: el cambio pendiente del navegador se sube');
+    check(DAV.homeFiles.size === homeN, 'mudanza: la raíz no se toca');
+
+    await toHome();
+    [...DAV.files.keys()].slice(0, Math.floor(DAV.files.size / 2)).forEach((n) => DAV.files.delete(n));
+    await sync();
+    check(findAll().length === localN && liveCount() === liveN, 'mudanza a medias (o la app ya está subiendo): ni pierde ni duplica');
+
+    await toHome();
+    const lives = remoteBookmarks().filter((b) => b.kind === 'live' && !b.payload.isTrashed);
+    DAV.files.clear();
+    lives.forEach((b, i) => {
+      const id = `eeeeeeee-0000-4000-8000-${String(i).padStart(12, '0')}`;
+      DAV.put(`bookmark_${id}.json`, app('bookmark', id, { ...b.payload, folderId: null }));
+    });
+    await sync();
+    check(findAll().length === localN && liveCount() === liveN, 'mudanza a una carpeta con otros ids: empareja por dirección');
+
     // --- Estable al final
     const p0 = DAV.puts, ev0 = window.__events;
     await sync();

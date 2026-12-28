@@ -20,6 +20,8 @@ No es un gestor de marcadores aparte (como Raindrop): no tiene lista propia ni v
 
 En la página de ajustes, los mismos datos que en *Ajustes → Sincronización* de la app: servidor, usuario y contraseña de aplicación. El navegador pedirá permiso para acceder solo a tu servidor.
 
+Los ficheros se guardan siempre en la carpeta `MisMarcadores/`, también si pegas la URL WebDAV de Nextcloud (`…/remote.php/dav/files/<usuario>/`). Solo se usa otra carpeta si la URL WebDAV la incluye. Las cuentas que hasta la 1.1.3 guardaban en la raíz pasan solas a la carpeta; los ficheros antiguos de la raíz no se borran.
+
 Al conectar se hace la primera sincronización automáticamente: se **importan** al navegador los marcadores de la app, se **exportan** a la app los del navegador y los que están en los dos sitios se emparejan (ver abajo). La página de ajustes muestra el resumen.
 
 Sincroniza al arrancar el navegador, al instante tras cada cambio en los marcadores (también de los hechos mientras sincroniza) y cada 5 minutos. Las subidas y descargas se hacen en paralelo y el progreso se guarda por el camino, así que una primera sincronización grande que se interrumpa continúa donde se quedó.
